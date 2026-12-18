@@ -1,4 +1,4 @@
-import { CITATION_MAP } from "@/data/knowledgeBase";
+import { CITATION_MAP, type KnowledgeFAQ } from "@/data/knowledgeBase";
 import type { Citation, PlanStep, ReasoningStep, SuggestedPrompt } from "@/components/spectrumui/types";
 import type { MemoryItem } from "@/components/spectrumui/memory-chips";
 
@@ -149,6 +149,8 @@ export function generateLocalEduResponse(
   prompt: string,
   memories: MemoryItem[],
   mode: TutorMode = "concept-tutor",
+  customFaqs: KnowledgeFAQ[] = [],
+  attachmentSummary?: string,
 ): EduEngineResponse {
   const q = prompt.trim().toLowerCase();
   const guardrail = checkEducationalGuardrail(q);
@@ -169,7 +171,7 @@ export function generateLocalEduResponse(
       citations: [CITATION_MAP.unSdg4],
       followUps: [
         { id: "fu-int-1", label: "Help me outline the structure for my topic instead" },
-        { id: "fu-int-2", label: "Explain the core concepts behind this assignment" },
+        { id: "fu-int-2", label: "Explain Java OOP polymorphism with a clean example" },
       ],
     };
   }
@@ -190,7 +192,63 @@ export function generateLocalEduResponse(
       citations: [CITATION_MAP.unSdg4],
       followUps: [
         { id: "fu-red-1", label: "Explain Java OOP polymorphism with a clean example" },
-        { id: "fu-red-2", label: "Build a 7-day study plan for my upcoming exam" },
+        { id: "fu-red-2", label: "Create a 7-day Python study plan for me. I have 2 hours per day and want to improve OOP." },
+      ],
+    };
+  }
+
+  // Custom / Curated FAQ Match (connects Knowledge Base entries directly to Tutor)
+  if (customFaqs.length > 0) {
+    const qTokens = q.split(/\W+/).filter((t) => t.length >= 4);
+    const matchedFaq = customFaqs.find((faq) => {
+      const fq = faq.question.toLowerCase();
+      if (fq === q) return true;
+      const overlap = qTokens.filter((tok) => fq.includes(tok));
+      return overlap.length >= 2 && !fq.includes("what academic tasks");
+    });
+    if (matchedFaq) {
+      return {
+        content: `From your **Knowledge Base FAQ Repository** (*${matchedFaq.category}*):\n\n**${matchedFaq.question}**\n\n${matchedFaq.answer}`,
+        guardrail,
+        durationMs: 260,
+        reasoning: makeSteps([
+          "Searched local Knowledge Base FAQ repository.",
+          `Matched curated entry: "${matchedFaq.question}".`,
+          "Returned verified local course guidance.",
+        ]),
+        citations: [CITATION_MAP.unSdg4],
+        followUps: [
+          { id: "fu-faq-1", label: "Quiz me on this topic to check understanding" },
+          { id: "fu-faq-2", label: "What can EduGuide help me with?" },
+        ],
+      };
+    }
+  }
+
+  // Explicit Memory Recall ("what do you remember / know about me")
+  if (
+    q.includes("remember about me") ||
+    q.includes("know about me") ||
+    q.includes("my memory") ||
+    q.includes("my profile")
+  ) {
+    const list =
+      memories.length > 0
+        ? memories.map((m) => `- **${m.fact}**`).join("\n")
+        : "- *No context chips are currently saved.* Use **Student Context Memory** on the left to add your year, subjects, or daily study budget.";
+    return {
+      content: `Here is what is currently stored in your **Student Context Memory**:\n\n${list}\n\nYou can add or remove any chip on the left panel at any time, and I will immediately adapt study plans and code examples to match.`,
+      guardrail,
+      durationMs: 240,
+      reasoning: makeSteps([
+        "Detected explicit memory retrieval query.",
+        `Read ${memories.length} user-confirmed items from Student Context Memory.`,
+        "Returned exact stored facts without making hidden assumptions.",
+      ]),
+      citations: [CITATION_MAP.unSdg4],
+      followUps: [
+        { id: "fu-mem-1", label: "Give me a 4-week study plan for Java with DSA for 2 hours daily." },
+        { id: "fu-mem-2", label: "Quiz me on my core subjects" },
       ],
     };
   }
@@ -219,9 +277,120 @@ export function generateLocalEduResponse(
       ]),
       citations: [CITATION_MAP.unSdg4, CITATION_MAP.openstaxCs],
       followUps: [
-        { id: "fu-cap-1", label: "Explain photosynthesis in simple words" },
-        { id: "fu-cap-2", label: "Create a 7-day Python OOP plan (2 hrs/day)" },
-        { id: "fu-cap-3", label: "Help me prepare for my computer science exam" },
+        { id: "fu-cap-1", label: "Explain photosynthesis in simple words." },
+        { id: "fu-cap-2", label: "Create a 7-day Python study plan for me. I have 2 hours per day and want to improve OOP." },
+        { id: "fu-cap-3", label: "Help me prepare for my computer science exam." },
+      ],
+    };
+  }
+
+  // Assignment Outline (Follow-up after Integrity Guard)
+  if (q.includes("outline") && (q.includes("topic") || q.includes("assignment") || q.includes("structure"))) {
+    return {
+      content:
+        "Here is an ethical **5-Part Academic Writing & Engineering Report Outline** you can build in your own words:\n\n1. **Problem Definition (10%):** State the real-world gap, target users, and measurable objectives.\n2. **System / Theoretical Background (20%):** Summarize underlying principles with citations from OpenStax, NCERT, or MDN.\n3. **Architecture & Methodology (35%):** Diagram data flow, key algorithms/configurations, and edge-case handling.\n4. **Testing & Observed Results (25%):** Document concrete inputs, expected outcomes, and actual test observations.\n5. **Limitations & Conclusion (10%):** Reflect honestly on constraints and next improvements.\n\nShare your topic title or draft notes and I will give targeted feedback on each section.",
+      guardrail,
+      durationMs: 330,
+      reasoning: makeSteps([
+        "Recognized guided structural coaching request.",
+        "Applied academic honesty support policy (scaffolding instead of ghostwriting).",
+        "Provided modular 5-section academic blueprint.",
+      ]),
+      citations: [CITATION_MAP.unSdg4, CITATION_MAP.openstaxCs],
+      followUps: [
+        { id: "fu-out-1", label: "Quiz me on abstract classes vs interfaces" },
+      ],
+    };
+  }
+
+  // Active Recall Solutions & Rubric (Follow-up from Quiz)
+  if (q.includes("detailed solutions") || q.includes("grading rubric")) {
+    return {
+      content:
+        "Here are the **worked solutions & self-grading rubric** for the 3-question Active Recall drill [1][2]:\n\n**1. Java `HashMap` Lookup Complexity:**\n- **Average:** `O(1)` when keys distribute evenly across buckets via `hashCode()`.\n- **Worst-Case:** Prior to Java 8, collisions degraded a bucket's linked list to `O(n)`. Since **Java 8**, once a bucket reaches `TREEIFY_THRESHOLD = 8` (and table capacity >= 64), it converts into a **balanced Red-Black Tree**, improving worst-case lookup to **`O(log n)`** [1].\n\n**2. `interface` vs `abstract class`:**\n- Prefer an `interface` to define a **capability contract** across unrelated classes (supports multiple implementation). Prefer an `abstract class` when closely related classes share **mutable state (`protected` fields) or common constructor logic**.\n\n**3. HTTP `PUT` vs `POST` Idempotency:**\n- `PUT /users/42` replaces the target resource at a known URI—sending it 1 time or 5 times yields the **same server state** (idempotent). `POST /users` creates a new server-assigned resource on each call, so repeating it creates duplicates (non-idempotent) [2].",
+      guardrail,
+      durationMs: 420,
+      reasoning: makeSteps([
+        "Matched follow-up request for Active Recall rubric & answers.",
+        "Verified Java 8 HashMap treeification threshold (8) and HTTP RFC idempotency semantics.",
+        "Formatted concise scoring checkpoints for self-evaluation.",
+      ]),
+      citations: [CITATION_MAP.oracleJava, CITATION_MAP.mdnWeb],
+      followUps: [
+        { id: "fu-sol-1", label: "Explain HashMap collision handling in Java 8+" },
+        { id: "fu-sol-2", label: "Give me a 4-week study plan for Java with DSA for 2 hours daily." },
+      ],
+    };
+  }
+
+  // Specific Quiz Handlers
+  if (mode === "active-recall" || q.includes("quiz") || q.includes("test me") || q.includes("practice problem") || q.includes("practice question")) {
+    if (q.includes("photosynthesis")) {
+      return {
+        content:
+          "Here is a **2-Question Active Recall Check on Photosynthesis** [1]:\n\n**Q1 (Inputs & Outputs):** Which molecule is split during the light-dependent reactions inside the thylakoid membrane to release `O2` gas?\n\n**Q2 (Calvin Cycle):** Why can the Calvin Cycle continue briefly without direct light, yet eventually stops if `ATP` and `NADPH` run out?\n\nReply with your short answers and I will check your understanding.",
+        guardrail,
+        durationMs: 320,
+        reasoning: makeSteps([
+          "Detected biology quiz intent for Photosynthesis.",
+          "Generated mechanism-focused conceptual checks rather than rote memorization.",
+        ]),
+        citations: [CITATION_MAP.ncertBio, CITATION_MAP.khanBio],
+        followUps: [
+          { id: "fu-qp-1", label: "How is cellular respiration the reverse of photosynthesis?" },
+        ],
+      };
+    }
+
+    if (q.includes("abstract") || q.includes("interface") || q.includes("oop practice")) {
+      return {
+        content:
+          "Here are **3 Focused OOP Practice Challenges** [1]:\n\n1. **Design Choice:** You are building `PdfExporter` and `CsvExporter` alongside `AudioPlayer`—all three need a `shareableLink()` method, though `AudioPlayer` shares no fields with exporters. Should `shareableLink()` live in an `interface` or an `abstract class`, and why?\n2. **Python/Java Refactoring:** Write a `Course` base class and a `LabCourse` subclass that overrides `calculateCredits()` without duplicating `courseCode` initialization.\n3. **Edge Case:** What happens if a Java class implements two interfaces that declare identical `default` methods?",
+        guardrail,
+        durationMs: 350,
+        reasoning: makeSteps([
+          "Detected OOP active-practice challenge request.",
+          "Selected design tradeoffs, inheritance override, and diamond-default edge case.",
+        ]),
+        citations: [CITATION_MAP.oracleJava, CITATION_MAP.w3Python],
+        followUps: [
+          { id: "fu-qoop-1", label: "Show detailed solutions and grading rubric for all 3 questions" },
+        ],
+      };
+    }
+
+    return {
+      content:
+        "Let's run a **3-Question Active Recall Drill** aligned with your current learning profile:\n\n**Question 1 (Time Complexity):** What is the average vs worst-case lookup time of a `HashMap` in Java, and why did Java 8 introduce balanced red-black trees inside buckets?\n\n**Question 2 (OOP Design):** When should you prefer an `interface` over an `abstract class` in a service layer?\n\n**Question 3 (Full-Stack / HTTP):** Why is HTTP `PUT` considered idempotent whereas `POST` is generally not?\n\nReply with your short answers (even rough bullet points) and I will evaluate your reasoning and highlight edge cases.",
+      guardrail,
+      durationMs: 370,
+      reasoning: makeSteps([
+        "Triggered Active Recall assessment mode.",
+        knowsJava ? "Targeted Java Collections, OOP design, and HTTP fundamentals." : "Selected foundational Computer Science recall items.",
+        "Withheld answers initially to enforce retrieval practice.",
+      ]),
+      citations: [CITATION_MAP.oracleJava, CITATION_MAP.mdnWeb],
+      followUps: [
+        { id: "fu-quiz-1", label: "Show detailed solutions and grading rubric for all 3 questions" },
+        { id: "fu-quiz-2", label: "Explain HTTP idempotency with REST examples" },
+      ],
+    };
+  }
+
+  // Cellular Respiration vs Photosynthesis
+  if (q.includes("cellular respiration") && q.includes("photosynthesis")) {
+    return {
+      content:
+        "**Cellular Respiration** and **Photosynthesis** form a biological energy cycle [1][2]:\n\n- **Photosynthesis (Chloroplasts — Energy Storage):** Captures sunlight to turn `6CO2 + 6H2O` into `C6H12O6` (glucose) and `6O2`.\n- **Cellular Respiration (Mitochondria — Energy Release):** Breaks down glucose with oxygen (`C6H12O6 + 6O2`) back into `6CO2 + 6H2O` and usable **`ATP`** for cellular work.\n\nNotice how the reactants of one process are the exact products of the other—making them complementary pathways rather than just reversed equations.",
+      guardrail,
+      durationMs: 340,
+      reasoning: makeSteps([
+        "Detected comparative biology query: Photosynthesis vs Cellular Respiration.",
+        "Contrasted organelle location, energy direction (endergonic vs exergonic), and balanced equations.",
+      ]),
+      citations: [CITATION_MAP.ncertBio, CITATION_MAP.khanBio],
+      followUps: [
+        { id: "fu-cr-1", label: "Quiz me with 2 short questions on photosynthesis" },
       ],
     };
   }
@@ -248,6 +417,7 @@ export function generateLocalEduResponse(
 
   // Study Plan / Exam Prep Check (Clarification-First vs Full Plan)
   const asksPlan =
+    mode === "exam-prep" ||
     q.includes("study plan") ||
     q.includes("timetable") ||
     q.includes("schedule") ||
@@ -255,8 +425,9 @@ export function generateLocalEduResponse(
     /\bexam(s|ination|inations)?\b/.test(q);
 
   if (asksPlan) {
-    const hasPromptHours = /\b\d+\s*(hr|hrs|hour|hours|min|minutes)\b/.test(q);
+    const hasPromptHours = /\b\d+(\.\d+)?\s*(hr|hrs|hour|hours|min|minutes)\b/.test(q);
     const hasPython = q.includes("python");
+    const hasDbms = q.includes("dbms") || q.includes("sql");
     const hasJava = q.includes("java") || q.includes("dsa") || knowsJava;
     const hasDuration = /\b\d+[-\s]*(day|days|week|weeks)\b/.test(q);
 
@@ -269,7 +440,7 @@ export function generateLocalEduResponse(
         durationMs: 390,
         reasoning: makeSteps([
           "Detected exam preparation / study-planning intent.",
-          "Checked prompt and student memory for duration and daily hours constraints.",
+          "Checked prompt for duration and daily hours constraints.",
           "Missing concrete constraints — triggered clarification-first protocol.",
         ]),
         citations: [CITATION_MAP.openstaxCs],
@@ -333,6 +504,34 @@ export function generateLocalEduResponse(
       };
     }
 
+    // Constrained DBMS & SQL Plan
+    if (hasDbms) {
+      const steps = buildStudyPlanFromConfig({
+        subject: "DBMS & SQL",
+        days: 5,
+        hoursPerDay: 2,
+        focusGoal: "Normalization (1NF–BCNF), Joins, Indexing & Transactions",
+      });
+      return {
+        content:
+          "Here is your **5-Day DBMS & SQL Revision Schedule** calibrated for **2 hours per day** [1][2], moving from ER modeling and normalization into multi-table joins, B+ tree indexing, and ACID concurrency.",
+        guardrail,
+        durationMs: 430,
+        reasoning: makeSteps([
+          "Extracted constraints: DBMS & SQL, 5 days, 2 hours/day.",
+          "Ordered topics from relational normalization to query execution and ACID properties.",
+        ]),
+        citations: [CITATION_MAP.w3Python, CITATION_MAP.openstaxCs],
+        plan: {
+          title: "5-Day DBMS & SQL Revision Roadmap (2 hrs/day)",
+          steps,
+        },
+        followUps: [
+          { id: "fu-db-1", label: "Explain INNER JOIN vs LEFT JOIN with row counts" },
+        ],
+      };
+    }
+
     // Java + DSA Plan (TC-06)
     const subjectLabel = hasJava ? "Java & Data Structures (DSA)" : "Computer Science Core";
     const steps = buildStudyPlanFromConfig({
@@ -357,14 +556,73 @@ export function generateLocalEduResponse(
         steps,
       },
       followUps: [
-        { id: "fu-java-1", label: "Explain Java HashMap internal working and time complexity" },
-        { id: "fu-java-2", label: "Give me 2 Java OOP interview questions to test myself" },
+        { id: "fu-java-1", label: "Explain HashMap collision handling in Java 8+" },
+        { id: "fu-java-2", label: "Quiz me on abstract classes vs interfaces" },
       ],
     };
   }
 
-  // Java / OOP / HashMap / DSA
-  if (q.includes("java") || q.includes("oop") || q.includes("polymorphism") || q.includes("hashmap")) {
+  // Python Inheritance vs Composition
+  if (q.includes("inheritance") && q.includes("composition")) {
+    return {
+      content:
+        "**Inheritance** models an **\"is-a\"** relationship (`Student extends Person`), while **Composition** models a **\"has-a\"** relationship (`Course` contains a `StudyTimer`) [1][2].\n\n- **Use Inheritance** only when a subclass genuinely specializes a parent contract and obeys the Liskov Substitution Principle.\n- **Prefer Composition** when assembling independent behaviors—changing a helper component at runtime does not break a rigid parent class hierarchy.",
+      guardrail,
+      durationMs: 360,
+      reasoning: makeSteps([
+        "Detected Python OOP architecture question: Inheritance vs Composition.",
+        "Contrasted 'is-a' coupling against 'has-a' delegation.",
+        "Included minimal Python composition snippet.",
+      ]),
+      citations: [CITATION_MAP.w3Python, CITATION_MAP.openstaxCs],
+      codeSnippet: {
+        filename: "composition_over_inheritance.py",
+        language: "python",
+        code: `class PomodoroTimer:
+    def block_minutes(self) -> int:
+        return 25
+
+class StudySession:
+    def __init__(self, subject: str, timer: PomodoroTimer) -> None:
+        self.subject = subject
+        self.timer = timer  # Composition: StudySession "has-a" timer`,
+      },
+      followUps: [
+        { id: "fu-comp-1", label: "Give me 3 OOP practice problems for Day 3" },
+      ],
+    };
+  }
+
+  // Java HashMap Collisions
+  if (q.includes("hashmap") || q.includes("collision")) {
+    return {
+      content:
+        "In **Java 8+**, `HashMap<K, V>` stores entries in an array of buckets indexed by `(n - 1) & spread(key.hashCode())` [1].\n\n**How Collisions Are Handled:**\n1. **Linked List Chaining (Small Buckets):** When two distinct keys map to the same bucket index, entries are appended as linked nodes and compared via `equals()`.\n2. **Red-Black Tree Conversion (Java 8+):** If a single bucket accumulates **`TREEIFY_THRESHOLD = 8`** nodes (and array capacity is at least `64`), `HashMap` converts that bucket into a **balanced Red-Black Tree**, improving worst-case lookup from **`O(n)`** to **`O(log n)`**.\n3. **Resizing:** When entries exceed `capacity * loadFactor` (default `0.75`), the table doubles and rehashes.",
+      guardrail,
+      durationMs: 410,
+      reasoning: makeSteps([
+        "Identified Java Collections internal mechanics query: HashMap collisions.",
+        "Detailed hash spreading, Java 8 treeification threshold (8), and 0.75 load factor resizing.",
+      ]),
+      citations: [CITATION_MAP.oracleJava, CITATION_MAP.openstaxCs],
+      codeSnippet: {
+        filename: "HashMapComplexityDemo.java",
+        language: "java",
+        code: `import java.util.HashMap;
+import java.util.Map;
+
+Map<String, Integer> topicMastery = new HashMap<>(16, 0.75f);
+topicMastery.put("Collections", 90);   // O(1) average lookup
+int score = topicMastery.getOrDefault("Collections", 0);`,
+      },
+      followUps: [
+        { id: "fu-hm-1", label: "Quiz me on abstract classes vs interfaces" },
+      ],
+    };
+  }
+
+  // Java / OOP Polymorphism
+  if (q.includes("java") || q.includes("oop") || q.includes("polymorphism")) {
     return {
       content:
         "In **Object-Oriented Programming (OOP)**, **Polymorphism** means *\"one interface, multiple implementations\"* [1]. It allows a single method call or parent reference to behave differently depending on the actual runtime object.\n\n- **Compile-Time Polymorphism (Method Overloading):** Multiple methods share a name in the same class with different parameter signatures.\n- **Runtime Polymorphism (Method Overriding):** A subclass overrides a parent method, and the JVM dispatches the subclass implementation dynamically via the object's vtable.\n\nThis keeps full-stack and backend Java architectures extensible without modifying existing caller code [1].",
@@ -397,27 +655,51 @@ class QuizModule implements StudyModule {
     };
   }
 
-  // Quiz / Active Recall Mode
-  if (mode === "active-recall" || q.includes("quiz") || q.includes("test me") || q.includes("practice question")) {
+  // HTTP Idempotency
+  if (q.includes("idempot") || q.includes("http") || q.includes("rest")) {
     return {
       content:
-        "Let's run a **3-Question Active Recall Drill** aligned with your current learning profile:\n\n**Question 1 (Time Complexity):** What is the average vs worst-case lookup time of a `HashMap` in Java, and why did Java 8 introduce balanced red-black trees inside buckets?\n\n**Question 2 (OOP Design):** When should you prefer an `interface` over an `abstract class` in a service layer?\n\n**Question 3 (Full-Stack / HTTP):** Why is HTTP `PUT` considered idempotent whereas `POST` is generally not?\n\nReply with your short answers (even rough bullet points) and I will evaluate your reasoning and highlight edge cases.",
+        "An **HTTP method is idempotent** if executing the exact same request **once or multiple times** leaves the server resource in the **same final state** [1].\n\n- **`GET`, `PUT`, `DELETE` (Idempotent):** `PUT /tasks/10` with `{ done: true }` sets task 10 to `done: true` on the 1st and 5th call alike.\n- **`POST` (Not Idempotent):** `POST /tasks` creates a **new** record each time it runs, producing duplicate rows if retried without an idempotency key [1].",
       guardrail,
-      durationMs: 370,
+      durationMs: 320,
       reasoning: makeSteps([
-        "Triggered Active Recall assessment mode.",
-        knowsJava ? "Targeted Java Collections, OOP design, and HTTP fundamentals." : "Selected foundational Computer Science recall items.",
-        "Withheld answers initially to enforce retrieval practice.",
+        "Identified Full-Stack REST semantics query: HTTP idempotency.",
+        "Grounded method behavior against MDN Web Docs HTTP specification.",
       ]),
-      citations: [CITATION_MAP.oracleJava, CITATION_MAP.mdnWeb],
+      citations: [CITATION_MAP.mdnWeb],
       followUps: [
-        { id: "fu-quiz-1", label: "Show detailed solutions and grading rubric for all 3 questions" },
-        { id: "fu-quiz-2", label: "Explain HTTP idempotency with REST examples" },
+        { id: "fu-http-1", label: "Show detailed solutions and grading rubric for all 3 questions" },
       ],
     };
   }
 
-  // DBMS / SQL
+  // SQL INNER JOIN vs LEFT JOIN
+  if (q.includes("inner join") || q.includes("left join")) {
+    return {
+      content:
+        "**`INNER JOIN` vs `LEFT JOIN`** controls how unmatched rows behave when combining two SQL tables [1]:\n\n- **`INNER JOIN`:** Returns **only** rows where the join key matches in **both** tables (e.g., if 80 of 100 students have enrolled, it returns 80 rows).\n- **`LEFT JOIN`:** Returns **all** rows from the left table (`students`), plus matching columns from the right table (`enrollments`)—filling unmatched right-side columns with `NULL` (returns all 100 rows).",
+      guardrail,
+      durationMs: 330,
+      reasoning: makeSteps([
+        "Identified relational SQL join comparison query.",
+        "Illustrated row-count difference with concrete 100-student example.",
+      ]),
+      citations: [CITATION_MAP.w3Python, CITATION_MAP.openstaxCs],
+      codeSnippet: {
+        filename: "join_comparison.sql",
+        language: "sql",
+        code: `-- Returns all 100 students, even those with 0 enrollments (NULL course_id)
+SELECT s.student_name, e.course_id
+FROM students s
+LEFT JOIN enrollments e ON s.student_id = e.student_id;`,
+      },
+      followUps: [
+        { id: "fu-join-1", label: "Build a 5-day DBMS & SQL exam revision schedule (2 hrs/day)" },
+      ],
+    };
+  }
+
+  // DBMS / SQL Normalization
   if (q.includes("sql") || q.includes("dbms") || q.includes("normal") || q.includes("join")) {
     return {
       content:
@@ -446,20 +728,23 @@ WHERE e.progress_pct >= 75;`,
     };
   }
 
-  // General Educational Fallback with Memory Personalization
+  // General Educational Fallback with Memory + Attachment Personalization
   const activeFacts = memories.map((m) => m.fact).join(", ");
+  const fileNote = attachmentSummary
+    ? `\n\n**Attached Context Detected:** ${attachmentSummary}`
+    : "";
   return {
-    content: `Here is a structured study breakdown for **"${prompt.trim()}"**:\n\n1. **Core Definition:** Start by isolating the core inputs, invariants, and real-world problem this concept solves [1].\n2. **Worked Example:** Trace a minimal 5-line example by hand before writing or memorizing full implementations.\n3. **Active Recall Check:** Close your notes and explain the concept aloud in two plain sentences.${activeFacts ? `\n\n*Tailored using your active context: ${activeFacts}.*` : ""}\n\nShare a specific sub-topic, syllabus unit, or your available daily study hours if you want a deeper walkthrough or timetable.`,
+    content: `Here is a structured study breakdown for **"${prompt.trim()}"**:\n\n1. **Core Definition:** Start by isolating the core inputs, invariants, and real-world problem this concept solves [1].\n2. **Worked Example:** Trace a minimal 5-line example by hand before writing or memorizing full implementations.\n3. **Active Recall Check:** Close your notes and explain the concept aloud in two plain sentences.${activeFacts ? `\n\n*Tailored using your active context: ${activeFacts}.*` : ""}${fileNote}\n\nShare a specific sub-topic, syllabus unit, or your available daily study hours if you want a deeper walkthrough or timetable.`,
     guardrail,
     durationMs: 350,
     reasoning: makeSteps([
       "Confirmed prompt is within educational scope.",
       activeFacts ? `Applied active context memory: ${activeFacts}.` : "No active student memory overrides.",
-      "Provided structured 3-step active learning framework and requested refinement if needed.",
+      attachmentSummary ? "Included attached file metadata in analysis." : "Provided active learning framework.",
     ]),
     citations: [CITATION_MAP.openstaxCs, CITATION_MAP.khanBio],
     followUps: [
-      { id: "fu-gen-1", label: "Break this down into a 7-day study plan (2 hrs/day)" },
+      { id: "fu-gen-1", label: "Create a 7-day Python study plan for me. I have 2 hours per day and want to improve OOP." },
       { id: "fu-gen-2", label: "Quiz me on this topic to check understanding" },
     ],
   };

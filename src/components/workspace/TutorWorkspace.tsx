@@ -18,7 +18,7 @@ import { CodeBlock } from "@/components/spectrumui/code-block";
 import { AgentPlan } from "@/components/spectrumui/agent-plan";
 import { SuggestionBanner } from "@/components/spectrumui/suggestion-banner";
 import type { Attachment, ModelOption, PlanStep } from "@/components/spectrumui/types";
-import { CITATION_MAP } from "@/data/knowledgeBase";
+import { CITATION_MAP, type KnowledgeFAQ } from "@/data/knowledgeBase";
 import { generateLocalEduResponse, type EduEngineResponse, type TutorMode } from "@/lib/eduEngine";
 
 export interface ChatTurn {
@@ -95,7 +95,7 @@ const INITIAL_THREADS: SessionThread[] = [
           citations: [CITATION_MAP.unSdg4, CITATION_MAP.openstaxCs],
           followUps: [
             { id: "f1", label: "Explain Java OOP polymorphism with a clean example" },
-            { id: "f2", label: "Give me a 4-week study plan for Java with DSA for 2 hours daily" },
+            { id: "f2", label: "Give me a 4-week study plan for Java with DSA for 2 hours daily." },
           ],
         },
       },
@@ -166,13 +166,15 @@ const INITIAL_THREADS: SessionThread[] = [
 
 interface TutorWorkspaceProps {
   memories: MemoryItem[];
+  customFaqs: KnowledgeFAQ[];
   onAddMemory: (fact: string) => void;
   onRemoveMemory: (id: string) => void;
-  onApplyPlanToPlanner: (title: string, steps: PlanStep[]) => void;
+  onApplyPlanToPlanner: (title: string, steps: PlanStep[], hoursLabel?: string) => void;
 }
 
 export function TutorWorkspace({
   memories,
+  customFaqs,
   onAddMemory,
   onRemoveMemory,
   onApplyPlanToPlanner,
@@ -182,10 +184,15 @@ export function TutorWorkspace({
   const [tutorMode, setTutorMode] = useState<TutorMode>("concept-tutor");
   const [isGenerating, setIsGenerating] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachmentText, setAttachmentText] = useState<string>("");
   const [apiKeyDrawerOpen, setApiKeyDrawerOpen] = useState(false);
   const [geminiKey, setGeminiKey] = useState("");
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
   const streamEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const replyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelledRef = useRef(false);
 
   const activeThread = threads.find((t) => t.entry.id === activeId) ?? threads[0];
 
@@ -203,7 +210,7 @@ export function TutorWorkspace({
           role: "assistant",
           timestamp: "Just now",
           content: "",
-          response: generateLocalEduResponse("What can EduGuide help me with?", memories, tutorMode),
+          response: generateLocalEduResponse("What can EduGuide help me with?", memories, tutorMode, customFaqs),
         },
       ],
     };
@@ -211,10 +218,17 @@ export function TutorWorkspace({
     setActiveId(newId);
   }
 
+  function handleStopGenerating() {
+    cancelledRef.current = true;
+    clearTimeout(replyTimerRef.current);
+    setIsGenerating(false);
+  }
+
   async function handleSendPrompt(rawText: string, selectedModeId?: string) {
     const prompt = rawText.trim();
     if (!prompt) return;
 
+    cancelledRef.current = false;
     const effectiveMode = (selectedModeId as TutorMode) || tutorMode;
     const nowLabel = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -225,9 +239,11 @@ export function TutorWorkspace({
       timestamp: nowLabel,
     };
 
+    const targetThreadId = activeThread.entry.id;
+
     setThreads((prev) =>
       prev.map((t) =>
-        t.entry.id === activeThread.entry.id
+        t.entry.id === targetThreadId
           ? {
               ...t,
               entry:
@@ -242,7 +258,18 @@ export function TutorWorkspace({
 
     setIsGenerating(true);
 
-    let generated = generateLocalEduResponse(prompt, memories, effectiveMode);
+    const attachmentSummary =
+      attachments.length > 0
+        ? `${attachments.map((a) => a.name).join(", ")}${attachmentText ? ` (${attachmentText.slice(0, 140)}...)` : ""}`
+        : undefined;
+
+    let generated = generateLocalEduResponse(
+      prompt,
+      memories,
+      effectiveMode,
+      customFaqs,
+      attachmentSummary,
+    );
 
     if (geminiKey.trim().length > 12 && generated.guardrail === "in-scope") {
       try {
@@ -287,7 +314,10 @@ export function TutorWorkspace({
       }
     }
 
-    setTimeout(() => {
+    if (cancelledRef.current) return;
+
+    replyTimerRef.current = setTimeout(() => {
+      if (cancelledRef.current) return;
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: "assistant",
@@ -297,32 +327,50 @@ export function TutorWorkspace({
       };
       setThreads((prev) =>
         prev.map((t) =>
-          t.entry.id === activeThread.entry.id ? { ...t, turns: [...t.turns, assistantTurn] } : t,
+          t.entry.id === targetThreadId ? { ...t, turns: [...t.turns, assistantTurn] } : t,
         ),
       );
       setIsGenerating(false);
       setAttachments([]);
+      setAttachmentText("");
       streamEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    }, 260);
+    }, 240);
   }
 
-  function handleAttachSample() {
-    setAttachments((prev) => {
-      if (prev.some((a) => a.id === "att-syllabus")) return prev;
-      return [
-        ...prev,
-        {
-          id: "att-syllabus",
-          name: "CSE_Semester7_Syllabus_Notes.pdf",
-          size: 184320,
-          type: "application/pdf",
-        },
-      ];
-    });
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setAttachments([
+      {
+        id: `att-${Date.now()}`,
+        name: file.name,
+        size: file.size,
+        type: file.type || "text/plain",
+      },
+    ]);
+    if (file.type.startsWith("text/") || /\.(md|txt|java|py|sql|ts|tsx)$/i.test(file.name)) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          setAttachmentText(reader.result);
+        }
+      };
+      reader.readAsText(file);
+    }
+    event.target.value = "";
   }
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".txt,.md,.pdf,.java,.py,.sql,.ts,.tsx"
+        onChange={handleFileChange}
+        className="hidden"
+        aria-hidden
+      />
+
       {/* Left Rail: Sessions & Student Context Memory */}
       <aside className="space-y-4 lg:col-span-4 xl:col-span-3 lg:sticky lg:top-20 lg:self-start">
         <ConversationList
@@ -374,7 +422,6 @@ export function TutorWorkspace({
 
       {/* Main Conversational Stage */}
       <section className="flex flex-col rounded-2xl border border-border bg-card shadow-xs lg:col-span-8 xl:col-span-9 min-h-[620px]">
-        {/* Session Sub-Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="grid size-8 place-items-center rounded-lg bg-accent text-accent-foreground shrink-0">
@@ -394,7 +441,6 @@ export function TutorWorkspace({
           </span>
         </div>
 
-        {/* Status Toast */}
         {statusNotice && (
           <div className="mx-5 mt-3 flex items-center justify-between rounded-xl border border-primary/25 bg-accent px-3.5 py-2 text-xs text-accent-foreground">
             <span className="flex items-center gap-2 font-medium">
@@ -411,7 +457,6 @@ export function TutorWorkspace({
           </div>
         )}
 
-        {/* Messages Feed */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5">
           {activeThread.turns.map((turn) => {
             if (turn.role === "user") {
@@ -475,7 +520,7 @@ export function TutorWorkspace({
                       runLabel="Sync Modules to Study Planner"
                       onRun={(enabledIds) => {
                         const selected = resp.plan!.steps.filter((s) => enabledIds.includes(s.id));
-                        onApplyPlanToPlanner(resp.plan!.title, selected);
+                        onApplyPlanToPlanner(resp.plan!.title, selected, "2 hrs/day");
                         setStatusNotice(
                           `Synced ${selected.length} modules from "${resp.plan!.title}" into Study Planner.`,
                         );
@@ -512,7 +557,6 @@ export function TutorWorkspace({
           <div ref={streamEndRef} />
         </div>
 
-        {/* Quick Prompts + Composer Footer */}
         <div className="border-t border-border bg-muted/25 px-4 pb-4 pt-3 space-y-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {QUICK_PROMPTS.map((q) => (
@@ -532,9 +576,13 @@ export function TutorWorkspace({
             defaultModelId={tutorMode}
             onModelChange={(id) => setTutorMode(id as TutorMode)}
             attachments={attachments}
-            onAttach={handleAttachSample}
-            onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
+            onAttach={() => fileInputRef.current?.click()}
+            onRemoveAttachment={(id) => {
+              setAttachments((prev) => prev.filter((a) => a.id !== id));
+              setAttachmentText("");
+            }}
             onSend={handleSendPrompt}
+            onStop={handleStopGenerating}
             isGenerating={isGenerating}
           />
           <p className="flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">

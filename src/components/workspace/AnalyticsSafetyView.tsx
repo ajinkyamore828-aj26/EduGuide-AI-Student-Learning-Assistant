@@ -58,13 +58,14 @@ export function AnalyticsSafetyView({
   }
 
   const passedCount = results.filter((r) => r.passed).length;
+  const roadmapPct = totalModules > 0 ? Math.round((completedModules / totalModules) * 100) : 0;
 
   const insights: Insight[] = [
     {
       id: "ins-tests",
       label: "Automated Guardrail Suite",
       value: `${passedCount}/${results.length}`,
-      change: 100,
+      change: Math.round((passedCount / Math.max(results.length, 1)) * 100),
       spark: [72, 78, 84, 90, 96, 100],
       note: "Covers scope boundaries, clarification-first planning, and anti-cheating guardrails.",
     },
@@ -88,8 +89,8 @@ export function AnalyticsSafetyView({
       id: "ins-roadmap",
       label: "Planner Module Progress",
       value: `${completedModules}/${totalModules}`,
-      change: totalModules > 0 ? Math.round((completedModules / totalModules) * 100) : 0,
-      spark: [30, 45, 55, 68, 75, 85],
+      change: roadmapPct,
+      spark: [30, 45, 55, 68, 75, Math.max(20, roadmapPct)],
       note: "Active curriculum checklist synced directly from Tutor conversations.",
     },
   ];
@@ -99,13 +100,12 @@ export function AnalyticsSafetyView({
       <InsightCards insights={insights} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Bklit UI-inspired Recharts Area Chart */}
         <Card className="lg:col-span-7">
           <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
             <div>
               <CardTitle>Study Cadence & Mastery Curve</CardTitle>
               <CardDescription>
-                Weekly planned vs. completed study hours paired with cumulative concept retention (%).
+                Weekly completed study hours (right axis) paired with cumulative concept mastery % (left axis).
               </CardDescription>
             </div>
             <span className="inline-flex items-center gap-1 rounded-full border border-border bg-accent px-2.5 py-1 font-mono text-[11px] font-medium text-accent-foreground">
@@ -116,30 +116,32 @@ export function AnalyticsSafetyView({
           <CardContent>
             <div className="h-[260px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={DEFAULT_WEEKLY_STUDY_DATA} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
+                <AreaChart data={DEFAULT_WEEKLY_STUDY_DATA} margin={{ top: 10, right: 4, left: -16, bottom: 0 }}>
                   <defs>
                     <linearGradient id="tealMasteryFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#0F766E" stopOpacity={0.28} />
                       <stop offset="95%" stopColor="#0F766E" stopOpacity={0.0} />
                     </linearGradient>
                     <linearGradient id="amberHoursFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#D97706" stopOpacity={0.22} />
+                      <stop offset="5%" stopColor="#D97706" stopOpacity={0.24} />
                       <stop offset="95%" stopColor="#D97706" stopOpacity={0.0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E4E4DF" vertical={false} />
-                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#71717A" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: "#71717A" }} axisLine={false} tickLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="left" domain={[0, 100]} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="right" orientation="right" domain={[0, 4]} tick={{ fontSize: 11, fill: "#D97706" }} axisLine={false} tickLine={false} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "rgba(255, 255, 255, 0.94)",
-                      backdropFilter: "blur(8px)",
-                      borderColor: "#E4E4DF",
+                      backgroundColor: "var(--card)",
+                      borderColor: "var(--border)",
+                      color: "var(--foreground)",
                       borderRadius: "12px",
                       fontSize: "12px",
                     }}
                   />
                   <Area
+                    yAxisId="left"
                     type="monotone"
                     dataKey="mastery"
                     name="Mastery Index (%)"
@@ -149,6 +151,7 @@ export function AnalyticsSafetyView({
                     fill="url(#tealMasteryFill)"
                   />
                   <Area
+                    yAxisId="right"
                     type="monotone"
                     dataKey="completedHrs"
                     name="Completed Study (hrs)"
@@ -163,7 +166,6 @@ export function AnalyticsSafetyView({
           </CardContent>
         </Card>
 
-        {/* Project Charter & Author Attribution */}
         <Card className="lg:col-span-5">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -213,7 +215,6 @@ export function AnalyticsSafetyView({
         </Card>
       </div>
 
-      {/* Live Executable Evaluation Suite */}
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
           <div>

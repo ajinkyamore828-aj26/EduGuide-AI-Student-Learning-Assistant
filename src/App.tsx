@@ -17,7 +17,11 @@ import { TutorWorkspace } from "@/components/workspace/TutorWorkspace";
 import { StudyPlannerView } from "@/components/workspace/StudyPlannerView";
 import { KnowledgeBaseView } from "@/components/workspace/KnowledgeBaseView";
 import { AnalyticsSafetyView } from "@/components/workspace/AnalyticsSafetyView";
-import { INITIAL_PLANNER_STEPS } from "@/data/knowledgeBase";
+import {
+  INITIAL_PLANNER_STEPS,
+  KNOWLEDGE_FAQS,
+  type KnowledgeFAQ,
+} from "@/data/knowledgeBase";
 import { cn } from "@/lib/utils";
 
 type TabId = "tutor" | "planner" | "knowledge" | "analytics";
@@ -37,12 +41,55 @@ const INITIAL_CHECKLIST: ChecklistStep[] = INITIAL_PLANNER_STEPS.map((s, idx) =>
   isCompleted: idx === 0,
 }));
 
+function loadStored<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<TabId>("tutor");
   const [darkMode, setDarkMode] = useState(false);
-  const [memories, setMemories] = useState<MemoryItem[]>(INITIAL_MEMORIES);
-  const [planTitle, setPlanTitle] = useState("7-Day Java & DSA Revision Roadmap");
-  const [plannerSteps, setPlannerSteps] = useState<ChecklistStep[]>(INITIAL_CHECKLIST);
+  const [memories, setMemories] = useState<MemoryItem[]>(() =>
+    loadStored("eduguide_memories", INITIAL_MEMORIES),
+  );
+  const [planTitle, setPlanTitle] = useState<string>(() =>
+    loadStored("eduguide_plan_title", "7-Day Java & DSA Revision Roadmap"),
+  );
+  const [plannerSteps, setPlannerSteps] = useState<ChecklistStep[]>(() =>
+    loadStored("eduguide_planner_steps", INITIAL_CHECKLIST),
+  );
+  const [faqs, setFaqs] = useState<KnowledgeFAQ[]>(() =>
+    loadStored("eduguide_faqs", KNOWLEDGE_FAQS),
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("eduguide_memories", JSON.stringify(memories));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [memories]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("eduguide_plan_title", JSON.stringify(planTitle));
+      localStorage.setItem("eduguide_planner_steps", JSON.stringify(plannerSteps));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [planTitle, plannerSteps]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("eduguide_faqs", JSON.stringify(faqs));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [faqs]);
 
   // Mandatory Lenis Smooth Scrolling
   useEffect(() => {
@@ -86,14 +133,14 @@ export function App() {
     setMemories((prev) => prev.filter((m) => m.id !== id));
   }
 
-  function handleApplyPlanToPlanner(title: string, steps: PlanStep[]) {
+  function handleApplyPlanToPlanner(title: string, steps: PlanStep[], hoursLabel = "2 hrs/day") {
     setPlanTitle(title);
     setPlannerSteps(
       steps.map((s) => ({
         id: `${Date.now()}-${s.id}`,
         title: s.title,
         detail: s.detail ?? "",
-        duration: "2 hrs/day",
+        duration: hoursLabel,
         isCompleted: false,
       })),
     );
@@ -105,6 +152,18 @@ export function App() {
     );
   }
 
+  function handleAddFaq(question: string, answer: string) {
+    setFaqs((prev) => [
+      {
+        id: `faq-custom-${Date.now()}`,
+        question,
+        answer,
+        category: "Capabilities",
+      },
+      ...prev,
+    ]);
+  }
+
   const completedModules = plannerSteps.filter((s) => s.isCompleted).length;
 
   return (
@@ -112,7 +171,6 @@ export function App() {
       {/* Sticky Academic Header */}
       <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          {/* Brand */}
           <div className="flex items-center gap-3 min-w-0">
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-xs">
               <GraduationCap className="size-5" />
@@ -132,7 +190,6 @@ export function App() {
             </div>
           </div>
 
-          {/* Desktop FluidTabs Navigation */}
           <div className="hidden md:block">
             <FluidTabs
               tabs={tabs}
@@ -141,7 +198,6 @@ export function App() {
             />
           </div>
 
-          {/* Student Badge + Theme Toggle */}
           <div className="flex items-center gap-2 shrink-0">
             <div className="hidden xl:flex flex-col items-end text-right">
               <span className="text-xs font-semibold text-foreground">Ajinkya More</span>
@@ -162,42 +218,36 @@ export function App() {
 
       {/* Main Workspace Canvas */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-6 pb-24 md:pb-12 sm:px-6 space-y-6">
-        {/* Compact Academic Hero Context Strip */}
         <section className="rounded-2xl border border-border bg-card px-5 py-4 shadow-xs">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <p className="font-mono text-[10.5px] font-medium uppercase tracking-wider text-primary">
-                Quality Education · Personalized Academic Coaching
-              </p>
-              <h2 className="font-editorial text-2xl font-medium tracking-tight text-foreground">
-                {activeTab === "tutor" && "Interactive Concept Tutor & Clarification-First Planning"}
-                {activeTab === "planner" && "Constraint-Aware Study Roadmap & Revision Tracker"}
-                {activeTab === "knowledge" && "Curated Open-Educational Sources & Pedagogical FAQs"}
-                {activeTab === "analytics" && "Safety Guardrail Verification & Learning Mastery"}
-              </h2>
-            </div>
+            <h2 className="font-editorial text-2xl font-medium tracking-tight text-foreground">
+              {activeTab === "tutor" && "Interactive Concept Tutor & Clarification-First Planning"}
+              {activeTab === "planner" && "Constraint-Aware Study Roadmap & Revision Tracker"}
+              {activeTab === "knowledge" && "Curated Open-Educational Sources & Pedagogical FAQs"}
+              {activeTab === "analytics" && "Safety Guardrail Verification & Learning Mastery"}
+            </h2>
 
-            <div className="flex items-center gap-4 text-xs">
-              <div className="rounded-xl border border-border bg-background px-3 py-2">
-                <p className="font-mono text-[10px] uppercase text-muted-foreground">Active Memory</p>
-                <p className="font-mono font-semibold tabular-nums text-foreground">
-                  {memories.length} context items
-                </p>
+            <div className="flex items-center gap-3 text-xs shrink-0">
+              <div className="rounded-xl border border-border bg-background px-3 py-1.5">
+                <span className="text-muted-foreground mr-2">Memory:</span>
+                <span className="font-mono font-semibold tabular-nums text-foreground">
+                  {memories.length} items
+                </span>
               </div>
-              <div className="rounded-xl border border-border bg-background px-3 py-2">
-                <p className="font-mono text-[10px] uppercase text-muted-foreground">Roadmap</p>
-                <p className="font-mono font-semibold tabular-nums text-primary">
-                  {completedModules}/{plannerSteps.length} complete
-                </p>
+              <div className="rounded-xl border border-border bg-background px-3 py-1.5">
+                <span className="text-muted-foreground mr-2">Roadmap:</span>
+                <span className="font-mono font-semibold tabular-nums text-primary">
+                  {completedModules}/{plannerSteps.length}
+                </span>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Active View */}
         {activeTab === "tutor" && (
           <TutorWorkspace
             memories={memories}
+            customFaqs={faqs}
             onAddMemory={handleAddMemory}
             onRemoveMemory={handleRemoveMemory}
             onApplyPlanToPlanner={handleApplyPlanToPlanner}
@@ -216,7 +266,7 @@ export function App() {
           />
         )}
 
-        {activeTab === "knowledge" && <KnowledgeBaseView />}
+        {activeTab === "knowledge" && <KnowledgeBaseView faqs={faqs} onAddFaq={handleAddFaq} />}
 
         {activeTab === "analytics" && (
           <AnalyticsSafetyView
@@ -227,7 +277,6 @@ export function App() {
         )}
       </main>
 
-      {/* Desktop Academic Footer */}
       <footer className="hidden md:block border-t border-border bg-card/60">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4 text-xs text-muted-foreground">
           <span>
@@ -240,7 +289,6 @@ export function App() {
         </div>
       </footer>
 
-      {/* Mobile Bottom Dock (< 768px) */}
       <nav
         aria-label="Mobile Navigation"
         className="fixed bottom-0 inset-x-0 z-40 border-t border-border bg-card/95 backdrop-blur-md md:hidden pb-[env(safe-area-inset-bottom,10px)]"
